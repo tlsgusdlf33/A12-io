@@ -18,6 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Raises the Android versionCode on every build; the force-update check compares it.
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - name: Check out this public repo
         uses: actions/checkout@v4
@@ -75,23 +78,34 @@ jobs:
         working-directory: app/android
         env:
           UPDATES_BASE_URL: ${{ steps.t.outputs.base }}
-        run: ./gradlew assembleRelease --no-daemon -q -PreactNativeArchitectures=arm64-v8a
+        run: ./gradlew assembleRelease bundleRelease --no-daemon -q -PreactNativeArchitectures=arm64-v8a
 
-      - name: Check the APK
+      - name: Check the APK and AAB
         id: apk
         run: |
-          apk="webswing-${GITHUB_SHA::7}.apk"
+          apk="webswing-b${GITHUB_RUN_NUMBER}.apk"; aab="webswing-b${GITHUB_RUN_NUMBER}.aab"
           cp app/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          cp app/android/app/build/outputs/bundle/release/app-release.aab "$aab"
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           signer="$(dirname "$aapt2")/apksigner"
           unzip -l "$apk" | grep -q 'assets/index.android.bundle' || { echo "::error::JS bundle missing"; exit 1; }
           "$signer" verify --print-certs "$apk" | grep -q 'CN=WebSwing' || { echo "::error::not signed with the release key"; exit 1; }
           rv="$("$aapt2" dump resources "$apk" | grep -A1 'string/expo_runtime_version$' | tail -1 | sed 's/.*"\(.*\)".*/\1/')"
           [ "$rv" = "${{ steps.t.outputs.rv }}" ] || { echo "::error::runtime version mismatch"; exit 1; }
-          echo "apk=$apk" >> "$GITHUB_OUTPUT"
-          echo "APK $(du -h "$apk" | cut -f1), release-signed, runtime $rv"
+          vc="$("$aapt2" dump badging "$apk" | grep -o "versionCode='[0-9]*'" | grep -o '[0-9]*')"
+          [ "$vc" = "$GITHUB_RUN_NUMBER" ] || { echo "::error::versionCode $vc != build $GITHUB_RUN_NUMBER"; exit 1; }
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"; echo "aab=$aab" >> "$GITHUB_OUTPUT"
+          echo "APK $(du -h "$apk" | cut -f1), AAB $(du -h "$aab" | cut -f1), versionCode $vc, runtime $rv"
 
-      - name: Publish the OTA update
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "webswing-b${GITHUB_RUN_NUMBER}" "${{ steps.apk.outputs.apk }}" "${{ steps.apk.outputs.aab }}" \
+            --repo "$GITHUB_REPOSITORY" --title "웹스윙 빌드 ${GITHUB_RUN_NUMBER}" \
+            --notes "APK는 바로 설치용, AAB는 Google Play 콘솔 업로드용입니다. 정식 키로 서명돼 있습니다."
+
+      - name: Publish the OTA update and app config
         working-directory: app
         env:
           CI: '1'
@@ -102,15 +116,15 @@ jobs:
           npx tsx scripts/build-update-manifest.ts --dist dist --platform android \
             --runtime-version '${{ steps.t.outputs.rv }}' \
             --base-url '${{ steps.t.outputs.base }}/updates/${{ steps.t.outputs.rv }}' > /dev/null
-          bash scripts/publish-update.sh "$GITHUB_WORKSPACE/public" "$PWD/dist" '${{ steps.t.outputs.rv }}'
-
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "webswing-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}" "${{ steps.apk.outputs.apk }}" \
-            --repo "$GITHUB_REPOSITORY" --title "웹스윙 빌드 ${GITHUB_RUN_NUMBER}" \
-            --notes "정식 키로 서명된 APK입니다. 임시 키로 서명된 이전 버전이 설치돼 있으면 한 번 지우고 설치하세요."
+          python3 - <<'PY2'
+          import json, os
+          cfg = json.load(open('release/force-update.json'))
+          n = int(os.environ['GITHUB_RUN_NUMBER'])
+          cfg['latestVersionCode'] = n
+          cfg['apkUrl'] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/webswing-b{n}/webswing-b{n}.apk"
+          json.dump(cfg, open('app-config.json', 'w'), ensure_ascii=False)
+          PY2
+          bash scripts/publish-update.sh "$GITHUB_WORKSPACE/public" "$PWD/dist" '${{ steps.t.outputs.rv }}' "$PWD/app-config.json"
 
       # 이 공개 저장소(main과 gh-pages)에 키·비밀 값·게임 코드가 없는지 검사한다.
       # 발견되면 파일 이름만 남기고 내용은 출력하지 않은 채 빌드를 실패로 표시한다.
