@@ -105,6 +105,20 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "웹스윙 빌드 ${GITHUB_RUN_NUMBER}" \
             --notes "APK는 바로 설치용, AAB는 Google Play 콘솔 업로드용입니다. 정식 키로 서명돼 있습니다."
 
+      # 릴리스에는 최신본 하나만 남긴다. 이전 릴리스와 태그는 지운다.
+      - name: Keep only the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          keep="webswing-b${GITHUB_RUN_NUMBER}"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | "\(.id) \(.tag_name)"' |
+          while read -r id tag; do
+            [ "$tag" = "$keep" ] && continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" >/dev/null 2>&1 || true
+            echo "removed $tag"
+          done
+
       - name: Publish the OTA update and app config
         working-directory: app
         env:
