@@ -1,12 +1,12 @@
 {
-  "id": "85ccb12f-d7a3-4722-a931-26af28a07923",
-  "createdAt": "2026-12-16T14:09:04.072Z",
+  "id": "89540132-f57f-472e-a820-4ba50799ccf0",
+  "createdAt": "2026-12-16T14:29:36.145Z",
   "runtimeVersion": "1",
   "launchAsset": {
-    "key": "index-546d84269fe52c59728a1f2b29d52109",
+    "key": "index-24fff668f9fbbae0f275393e9769f5b1",
     "contentType": "application/javascript",
-    "hash": "PR5q6v7vNw7DZdz64K4S8VPdo05jIGSDSpD2FdYoyxw",
-    "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/_expo/static/js/android/index-546d84269fe52c59728a1f2b29d52109.hbc"
+    "hash": "VFJhZF_a8q7r6C5XKMWJi88VfvvDsd_89KjK7ijFXTU",
+    "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/_expo/static/js/android/index-24fff668f9fbbae0f275393e9769f5b1.hbc"
   },
   "assets": [
     {
@@ -148,6 +148,20 @@
       "fileExtension": ".tflite",
       "hash": "zXzCL6lG5dFGp7mNSWhT4ZI-IoKNOXLVeZc_J_kbsQU",
       "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/assets/361a28992b649751d6d66cd8cfb1e2a6"
+    },
+    {
+      "key": "8875cf0a8496aa9e00dfcee1b70131b9",
+      "contentType": "audio/wav",
+      "fileExtension": ".wav",
+      "hash": "7TGu4Osob0o0dufLZHlf5pDE6RBUA7ogb7ZaCDVunVw",
+      "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/assets/8875cf0a8496aa9e00dfcee1b70131b9"
+    },
+    {
+      "key": "b70e0a5521bd6ea01246a297f527a869",
+      "contentType": "audio/wav",
+      "fileExtension": ".wav",
+      "hash": "UgWXsmzgCm64VgGKonWRZO2t4Fl5CiHBUw6gfLoY9ic",
+      "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/assets/b70e0a5521bd6ea01246a297f527a869"
     }
   ],
   "metadata": {},
