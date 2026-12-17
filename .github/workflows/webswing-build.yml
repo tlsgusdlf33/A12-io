@@ -50,6 +50,15 @@ jobs:
         working-directory: app
         run: npm ci --no-audit --no-fund
 
+      # Real OSM buildings for every preset city, baked into the app so phones
+      # never depend on a public Overpass mirror. A city that fails here is
+      # simply fetched on the device as before, so this never fails the build.
+      - name: Bake city maps
+        working-directory: app
+        continue-on-error: true
+        timeout-minutes: 25
+        run: npx tsx scripts/bake-cities.ts
+
       - name: Resolve update location
         id: t
         working-directory: app
