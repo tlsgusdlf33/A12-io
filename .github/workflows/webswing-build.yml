@@ -59,6 +59,16 @@ jobs:
         timeout-minutes: 25
         run: npx tsx scripts/bake-cities.ts
 
+      # Hand the baked maps back so they can be kept in the private repo and
+      # later builds only fetch the missing cities. (OSM data is public.)
+      - name: Keep baked maps
+        uses: actions/upload-artifact@v4
+        with:
+          name: baked-cities
+          path: app/src/city/baked/*.json
+          retention-days: 3
+          if-no-files-found: ignore
+
       - name: Resolve update location
         id: t
         working-directory: app
