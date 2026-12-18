@@ -1,12 +1,12 @@
 {
-  "id": "2c84e0d8-ccb9-4392-9e37-85185ce3f01c",
-  "createdAt": "2026-12-18T13:20:54.062Z",
+  "id": "a3cf9b71-dd36-43d7-8220-49b5a811a1b1",
+  "createdAt": "2026-12-18T13:35:13.334Z",
   "runtimeVersion": "1",
   "launchAsset": {
-    "key": "index-5d333b598394c7bd858dd7009c506cd8",
+    "key": "index-5f8e40cb78f597fd2aaf7f748f52491d",
     "contentType": "application/javascript",
-    "hash": "-mn1uIt97HYf3jdsW64U5rA3d4bwW3FDe72eYZZwfK8",
-    "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/_expo/static/js/android/index-5d333b598394c7bd858dd7009c506cd8.hbc"
+    "hash": "DNNzm4l0u6mA4-ClH2FA3rGa2YKx6hXFiq7YFtK0ZPs",
+    "url": "https://tlsgusdlf33.github.io/A12-io/updates/1/_expo/static/js/android/index-5f8e40cb78f597fd2aaf7f748f52491d.hbc"
   },
   "assets": [
     {
