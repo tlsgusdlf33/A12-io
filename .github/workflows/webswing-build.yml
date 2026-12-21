@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write   # 이 공개 저장소의 릴리스와 gh-pages(OTA)에만 쓴다
+  actions: write
 
 concurrency:
   group: webswing-build
@@ -172,3 +173,10 @@ jobs:
             fi
           done
           [ "$bad" = 0 ] && echo "검사 통과" || exit 1
+      - name: Delete earlier build runs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webswing-build.yml/runs?status=completed&per_page=30" --jq '.workflow_runs[].id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null 2>&1 || true; done
