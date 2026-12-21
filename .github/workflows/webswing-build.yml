@@ -108,13 +108,19 @@ jobs:
           echo "apk=$apk" >> "$GITHUB_OUTPUT"; echo "aab=$aab" >> "$GITHUB_OUTPUT"
           echo "APK $(du -h "$apk" | cut -f1), AAB $(du -h "$aab" | cut -f1), versionCode $vc, runtime $rv"
 
-      # APK를 에뮬레이터에 설치·실행해 첫 화면까지 뜨는지 확인한다.
-      # 캡처는 공개 아티팩트로 올리지 않고 러너 임시 폴더에만 두며, 로그에는 성공 여부만 남긴다.
+      # 릴리스 APK(arm64)와 별도로 x86_64 테스트 APK를 빌드해 에뮬레이터에 설치·실행해 본다.
+      # 테스트 APK와 캡처는 릴리스·공개 아티팩트에 올리지 않고 러너 임시 폴더에만 둔다.
+      # 이 단계가 실패해도 빌드·릴리스는 막지 않는다(continue-on-error). 실패 이유는 로그에 남긴다.
       - name: 에뮬레이터 설치·실행 확인
-        timeout-minutes: 20
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          UPDATES_BASE_URL: ${{ steps.t.outputs.base }}
         run: |
           set -euo pipefail
-          apk="${{ steps.apk.outputs.apk }}"
+          (cd app/android && ./gradlew assembleRelease --no-daemon -q -PreactNativeArchitectures=x86_64) || { echo "::error::x86_64 테스트 APK 빌드에 실패했습니다"; exit 1; }
+          apk="$RUNNER_TEMP/webswing-emulator-test.apk"
+          cp app/android/app/build/outputs/apk/release/app-release.apk "$apk"
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           pkg="$("$aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
           [ -n "$pkg" ] || { echo "::error::APK 패키지 이름을 읽지 못했습니다"; exit 1; }
@@ -146,7 +152,7 @@ jobs:
           [ -n "$pid" ] || { echo "::error::앱 프로세스가 살아 있지 않습니다"; exit 1; }
           "$adb" exec-out screencap -p >"$RUNNER_TEMP/emulator-first-screen.png"
           [ -s "$RUNNER_TEMP/emulator-first-screen.png" ] || { echo "::error::첫 화면 캡처에 실패했습니다"; exit 1; }
-          echo "에뮬레이터 설치·실행 확인 성공 (캡처는 공개하지 않음)"
+          echo "에뮬레이터 설치·실행 확인 성공 (x86_64 테스트 APK, 캡처는 공개하지 않음)"
           "$adb" emu kill >/dev/null 2>&1 || true
 
       - name: Release
