@@ -1,3 +1,4 @@
+# 주간 점검 날짜: 2026-12-21
 # 웹스윙 공개 빌드. 앱 코드와 서명 키는 비공개 저장소 tlsgusdlf33/A12 에 있고,
 # 이 파일은 A12_TOKEN(A12 읽기 전용 토큰)으로 그것을 받아 빌드만 한다.
 # 비밀 값은 로그에 출력하지 않는다. 마지막 단계에서 이 공개 저장소에 키·비밀 값·
@@ -107,6 +108,47 @@ jobs:
           echo "apk=$apk" >> "$GITHUB_OUTPUT"; echo "aab=$aab" >> "$GITHUB_OUTPUT"
           echo "APK $(du -h "$apk" | cut -f1), AAB $(du -h "$aab" | cut -f1), versionCode $vc, runtime $rv"
 
+      # APK를 에뮬레이터에 설치·실행해 첫 화면까지 뜨는지 확인한다.
+      # 캡처는 공개 아티팩트로 올리지 않고 러너 임시 폴더에만 두며, 로그에는 성공 여부만 남긴다.
+      - name: 에뮬레이터 설치·실행 확인
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          apk="${{ steps.apk.outputs.apk }}"
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          pkg="$("$aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
+          [ -n "$pkg" ] || { echo "::error::APK 패키지 이름을 읽지 못했습니다"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk/sdkmanager" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
+          echo no | "$sdk/avdmanager" create avd --force -n smoke -k "system-images;android-34;google_apis;x86_64" >/dev/null
+          "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" wait-for-device
+          booted=""
+          for i in $(seq 1 60); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { booted=1; break; }
+            sleep 10
+          done
+          [ -n "$booted" ] || { echo "::error::에뮬레이터가 부팅되지 않았습니다"; exit 1; }
+          out="$("$adb" install -r "$apk")"
+          echo "$out"
+          printf '%s\n' "$out" | grep -q '^Success' || { echo "::error::APK 설치에 실패했습니다"; exit 1; }
+          comp="$("$adb" shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pkg" | tr -d '\r' | tail -1)"
+          [ -n "$comp" ] || { echo "::error::실행할 액티비티를 찾지 못했습니다"; exit 1; }
+          start="$("$adb" shell am start -W -n "$comp")"
+          printf '%s\n' "$start" | grep -q '^Status: ok' || { echo "::error::앱 실행에 실패했습니다"; exit 1; }
+          sleep 15
+          pid="$("$adb" shell pidof "$pkg" | tr -d '\r' || true)"
+          [ -n "$pid" ] || { echo "::error::앱 프로세스가 살아 있지 않습니다"; exit 1; }
+          "$adb" exec-out screencap -p >"$RUNNER_TEMP/emulator-first-screen.png"
+          [ -s "$RUNNER_TEMP/emulator-first-screen.png" ] || { echo "::error::첫 화면 캡처에 실패했습니다"; exit 1; }
+          echo "에뮬레이터 설치·실행 확인 성공 (캡처는 공개하지 않음)"
+          "$adb" emu kill >/dev/null 2>&1 || true
+
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.A12_TOKEN }}
@@ -170,6 +212,12 @@ jobs:
                   echo "::error::빌드 파일에 비밀 값이 직접 적혀 있습니다: $f"; bad=1
                 fi
               done
+            fi
+            if [ "$ref" = origin/gh-pages ]; then
+              # OTA 번들(.hbc 등 바이너리 포함) 내용 속 비밀 값 패턴도 검사한다.
+              # -l 로 파일 이름만 남기고 비밀 값 자체는 출력하지 않는다.
+              hits="$(git grep -a -l -i -E '(password|passwd|storepass|keypass|token|secret|api[_-]?key)[a-z_]*["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_.-]{12,}["'"'"']|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}' "$ref" -- '*.hbc' '*.bundle' '*.js' '*.json' '*.html' '*.txt' || true)"
+              [ -n "$hits" ] && { echo "::error::$ref OTA 번들 내용에 비밀 값 패턴이 있습니다:"; printf '%s\n' "$hits"; bad=1; }
             fi
           done
           [ "$bad" = 0 ] && echo "검사 통과" || exit 1
