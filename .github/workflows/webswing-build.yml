@@ -59,16 +59,6 @@ jobs:
         timeout-minutes: 25
         run: npx tsx scripts/bake-cities.ts
 
-      # Hand the baked maps back so they can be kept in the private repo and
-      # later builds only fetch the missing cities. (OSM data is public.)
-      - name: Keep baked maps
-        uses: actions/upload-artifact@v4
-        with:
-          name: baked-cities
-          path: app/src/city/baked/*.json
-          retention-days: 3
-          if-no-files-found: ignore
-
       - name: Resolve update location
         id: t
         working-directory: app
@@ -118,23 +108,23 @@ jobs:
 
       - name: Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.A12_TOKEN }}
         run: |
           gh release create "webswing-b${GITHUB_RUN_NUMBER}" "${{ steps.apk.outputs.apk }}" "${{ steps.apk.outputs.aab }}" \
-            --repo "$GITHUB_REPOSITORY" --title "웹스윙 빌드 ${GITHUB_RUN_NUMBER}" \
+            --repo "tlsgusdlf33/A12" --title "웹스윙 빌드 ${GITHUB_RUN_NUMBER}" \
             --notes "APK는 바로 설치용, AAB는 Google Play 콘솔 업로드용입니다. 정식 키로 서명돼 있습니다."
 
       # 릴리스에는 최신본 하나만 남긴다. 이전 릴리스와 태그는 지운다.
       - name: Keep only the latest release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.A12_TOKEN }}
         run: |
           keep="webswing-b${GITHUB_RUN_NUMBER}"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | "\(.id) \(.tag_name)"' |
+          gh api "repos/tlsgusdlf33/A12/releases?per_page=100" -q '.[] | "\(.id) \(.tag_name)"' |
           while read -r id tag; do
             [ "$tag" = "$keep" ] && continue
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" >/dev/null 2>&1 || true
+            gh api -X DELETE "repos/tlsgusdlf33/A12/releases/$id" >/dev/null
+            gh api -X DELETE "repos/tlsgusdlf33/A12/git/refs/tags/$tag" >/dev/null 2>&1 || true
             echo "removed $tag"
           done
 
@@ -154,7 +144,6 @@ jobs:
           cfg = json.load(open('release/force-update.json'))
           n = int(os.environ['GITHUB_RUN_NUMBER'])
           cfg['latestVersionCode'] = n
-          cfg['apkUrl'] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/webswing-b{n}/webswing-b{n}.apk"
           json.dump(cfg, open('app-config.json', 'w'), ensure_ascii=False)
           PY2
           bash scripts/publish-update.sh "$GITHUB_WORKSPACE/public" "$PWD/dist" '${{ steps.t.outputs.rv }}' "$PWD/app-config.json"
