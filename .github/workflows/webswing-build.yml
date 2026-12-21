@@ -3,10 +3,14 @@
 # 이 파일은 A12_TOKEN(A12 읽기 전용 토큰)으로 그것을 받아 빌드만 한다.
 # 비밀 값은 로그에 출력하지 않는다. 마지막 단계에서 이 공개 저장소에 키·비밀 값·
 # 게임 코드가 섞여 들어오지 않았는지 검사한다.
+# 빌드 후 Play alpha에 업로드하고, 매일 schedule로 게시 확인 후 app-config min을 올린다.
 name: webswing-build
 
 on:
   workflow_dispatch:
+  schedule:
+    # 매일 03:17 UTC(12:17 KST): Play 게시 확인 후 app-config min 상향만 한다(빌드 안 함).
+    - cron: "17 3 * * *"
 
 permissions:
   contents: write   # 이 공개 저장소의 릴리스와 gh-pages(OTA)에만 쓴다
@@ -18,6 +22,8 @@ concurrency:
 
 jobs:
   build:
+    # schedule 실행은 아래 play-check 작업만 돌고 빌드는 건너뛴다.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -177,6 +183,14 @@ jobs:
             echo "removed $tag"
           done
 
+      # Play 비공개 테스트(alpha)에 AAB 업로드. 서비스 계정 키는 비공개 A12 체크아웃에서만
+      # 읽고 로그에 출력하지 않는다. 실패하면 빌드 실패로 표시되지만 위 비공개 릴리스는
+      # 남아 수동 업로드할 수 있다. alpha 트랙은 첫 실행 확인 후 고정한다.
+      - name: Upload AAB to Play (closed testing)
+        run: |
+          pip install -q google-auth requests
+          python3 app/scripts/play-upload.py upload app/secrets/play-service-account.json "webswing-b${{ github.run_number }}.aab" "${{ github.run_number }}" alpha "새 버전입니다."
+
       - name: Publish the OTA update and app config
         working-directory: app
         env:
@@ -191,6 +205,16 @@ jobs:
           python3 - <<'PY2'
           import json, os
           cfg = json.load(open('release/force-update.json'))
+          # latest만 이번 빌드로 올리고 min은 기존 app-config 값을 유지한다.
+          # (schedule이 Play 게시 확인 후 올린 min을 빌드가 되돌리지 않게, 더 큰 쪽을 쓴다.)
+          import subprocess
+          try:
+              subprocess.run(['git', '-C', os.path.join(os.environ['GITHUB_WORKSPACE'], 'public'), 'fetch', '--quiet', 'origin', 'gh-pages'], check=False)
+              existing = subprocess.check_output(['git', '-C', os.path.join(os.environ['GITHUB_WORKSPACE'], 'public'), 'show', 'origin/gh-pages:app-config.json'], text=True)
+              existing_min = int(json.loads(existing).get('minVersionCode') or 0)
+              cfg['minVersionCode'] = max(int(cfg.get('minVersionCode') or 0), existing_min)
+          except Exception as e:
+              print(f'기존 app-config min 확인 실패, force-update 값 유지: {e}')
           n = int(os.environ['GITHUB_RUN_NUMBER'])
           cfg['latestVersionCode'] = n
           json.dump(cfg, open('app-config.json', 'w'), ensure_ascii=False)
@@ -210,6 +234,11 @@ jobs:
             files="$(git ls-tree -r --name-only "$ref")"
             keys="$(printf '%s\n' "$files" | grep -iE '\.(jks|keystore|p12|pfx|pem|key)$|(^|/)(id_rsa|id_ed25519)|(^|/)\.env|signing\.properties|secrets/' || true)"
             [ -n "$keys" ] && { echo "::error::$ref 에 키·비밀 파일이 있습니다:"; printf '%s\n' "$keys"; bad=1; }
+            # 서비스 계정 키 패턴. 검사 패턴 자체가 이 파일에 그대로 남지 않게 나눠 쓴다.
+            # 파일 이름만 기록하고 내용은 출력하지 않는다.
+            sa_pat='"private''_key"|BEGIN PRIVATE ''KEY|iam\.gserviceaccount''\.com'
+            sa_hits="$(git grep -a -l -i -E "$sa_pat" "$ref" -- . || true)"
+            [ -n "$sa_hits" ] && { echo "::error::$ref 에 서비스 계정 키 패턴이 있습니다:"; printf '%s\n' "$sa_hits"; bad=1; }
             if [ "$ref" = origin/main ]; then
               code="$(printf '%s\n' "$files" | grep -vE '^\.github/' | grep -iE '(^|/)src/|\.(ts|tsx|js|jsx|kt|java)$|(^|/)package\.json$|app\.config\.' || true)"
               [ -n "$code" ] && { echo "::error::$ref 에 게임 코드가 있습니다:"; printf '%s\n' "$code"; bad=1; }
@@ -234,3 +263,71 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webswing-build.yml/runs?status=completed&per_page=30" --jq '.workflow_runs[].id' |
             while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null 2>&1 || true; done
+
+  # 매일 1회(schedule): 빌드 없이 Play alpha 게시 상태만 확인한다.
+  # completed 최고 versionCode가 gh-pages app-config의 min보다 크면 min을 그 값으로
+  # 올리고, 같거나 작으면 아무것도 하지 않는다.
+  play-check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this public repo (gh-pages)
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: public
+          fetch-depth: 0
+
+      - name: Check out the private app
+        uses: actions/checkout@v4
+        with:
+          repository: tlsgusdlf33/A12
+          token: ${{ secrets.A12_TOKEN }}
+          path: app
+
+      - name: Raise minVersionCode to the published Play version
+        run: |
+          set -euo pipefail
+          pip install -q google-auth requests
+          # 서비스 계정 키는 비공개 A12 체크아웃에서만 읽고 로그에 출력하지 않는다.
+          # check는 alpha 트랙 completed 최고 versionCode 숫자만 출력한다.
+          published="$(python3 app/scripts/play-upload.py check app/secrets/play-service-account.json alpha)"
+          echo "Play alpha completed 최고 versionCode: $published"
+          case "$published" in
+            ''|*[!0-9]*)
+              echo "::error::Play 게시 버전 확인 결과가 숫자가 아닙니다."
+              exit 1
+              ;;
+          esac
+          python3 - "$published" <<'PY'
+          import json, sys
+          published = int(sys.argv[1])
+          path = 'public/app-config.json'
+          cfg = json.load(open(path))
+          current = int(cfg.get('minVersionCode') or 0)
+          print(f'app-config minVersionCode 현재 {current}, Play 게시 {published}')
+          if published > current:
+              cfg['minVersionCode'] = published
+              json.dump(cfg, open(path, 'w'), ensure_ascii=False, indent=2)
+              open(path, 'a').write('\n')
+          PY
+          cd public
+          if git diff --quiet -- app-config.json; then
+            echo "minVersionCode 변경 없음"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app-config.json
+          git commit -m "app-config minVersionCode를 Play 게시 버전 $published 로 상향"
+          git push origin HEAD:gh-pages
+
+      - name: Delete earlier completed runs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webswing-build.yml/runs?status=completed&per_page=100" -q '.workflow_runs[].id' |
+          while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null 2>&1 || true; done
+
