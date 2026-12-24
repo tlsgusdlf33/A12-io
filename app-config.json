@@ -1,1 +1,6 @@
-{"minVersionCode": 64, "message": "새 버전이 나왔습니다. 계속하려면 업데이트해 주세요.", "storeUrl": "market://details?id=com.tlsgusdlf33.webswing", "latestVersionCode": 69}
+{
+  "minVersionCode": 69,
+  "message": "새 버전이 나왔습니다. 계속하려면 업데이트해 주세요.",
+  "storeUrl": "market://details?id=com.tlsgusdlf33.webswing",
+  "latestVersionCode": 69
+}
